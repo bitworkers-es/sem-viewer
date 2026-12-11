@@ -25,6 +25,7 @@ const base = ref('')
 const filter = ref('')
 const docs = ref(true)
 const changes = ref([])
+const dates = ref({})
 const error = ref('')
 const updated = ref('')
 let timer, turn = 0, last = ''
@@ -41,6 +42,10 @@ async function poll() {
       const start = out.indexOf('{')
       changes.value = start < 0 ? [] : JSON.parse(out.slice(start)).changes ?? []
     }
+    const paths = [...new Set(changes.value.map(c => c.filePath))]
+    const found = await invoke('file_dates', { repo: repo.value, base: base.value, files: paths })
+    if (mine !== turn) return
+    dates.value = found
     error.value = ''
     updated.value = new Date().toLocaleTimeString(lang.value)
   } catch (e) {
@@ -65,8 +70,12 @@ const files = computed(() => {
     if (!groups.has(c.filePath)) groups.set(c.filePath, [])
     groups.get(c.filePath).push(c)
   }
-  return [...groups]
+  // Newest first.
+  return [...groups].sort(([a], [b]) => (dates.value[b] ?? 0) - (dates.value[a] ?? 0))
 })
+const when = file => dates.value[file]
+  ? new Date(dates.value[file] * 1000).toLocaleString(lang.value, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  : ''
 </script>
 
 <template>
@@ -91,7 +100,7 @@ const files = computed(() => {
       <p v-else-if="error">{{ message }}</p>
       <p v-else-if="updated && !files.length">{{ t.empty }}</p>
       <template v-for="[file, list] in files" :key="file">
-        <h2>{{ file }}</h2>
+        <h2><span>{{ file }}</span><time>{{ when(file) }}</time></h2>
         <ChangeRow v-for="c in list" :key="c.entityId" :change="c" />
       </template>
     </template>
